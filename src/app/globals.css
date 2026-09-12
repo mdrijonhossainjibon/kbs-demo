@@ -1,0 +1,558 @@
+﻿@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ═══════════════════ Captask design tokens ═══════════════════ */
+
+:root {
+  /* surfaces */
+  --canvas: #f4f6fb;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --soft: #edf1f9;
+  --line: #e6ebf4;
+  --line-strong: #d4dbea;
+
+  /* text */
+  --ink: #0b1226;
+  --ink-2: #56617c;
+  --ink-3: #8b95ac;
+
+  /* glass */
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-blur: 18px;
+
+  /* shadows */
+  --shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.05);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 30px -12px rgba(16, 24, 40, 0.14);
+  --shadow-pop: 0 24px 60px -18px rgba(9, 20, 48, 0.28);
+  --shadow-glow: 0 12px 40px -10px rgba(37, 99, 235, 0.45);
+}
+
+.dark {
+  --canvas: #070b15;
+  --surface: #0d1424;
+  --raised: #131c30;
+  --soft: #16203a;
+  --line: #1d2842;
+  --line-strong: #2b3a5c;
+
+  --ink: #eaf0fc;
+  --ink-2: #97a3c0;
+  --ink-3: #5d6a8c;
+
+  --glass-bg: rgba(13, 20, 36, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-blur: 18px;
+
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 34px -14px rgba(0, 0, 0, 0.55);
+  --shadow-pop: 0 28px 70px -18px rgba(0, 0, 0, 0.7);
+  --shadow-glow: 0 12px 44px -10px rgba(59, 130, 246, 0.45);
+}
+
+@theme inline {
+  --font-sans: "Inter", "Open Sans", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+
+  /* semantic surface tokens → utilities like bg-canvas, text-ink, border-line */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+
+  /* brand palette (static) */
+  --color-brand: #2563eb;
+  --color-brand-strong: #1d4ed8;
+  --color-brand-soft: #dbeafe;
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+
+  /* radii */
+  --radius-card: 1.125rem;
+  --radius-2xl: 1.25rem;
+
+  /* shadows */
+  --shadow-soft: var(--shadow-soft);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-glow: var(--shadow-glow);
+}
+
+html {
+  color-scheme: light;
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+/* app-like: no accidental text selection on interactive chrome */
+button,
+[role="button"],
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* momentum scrolling for scrollable panels */
+.app-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* safe-area helpers (iOS notch / Android gesture bar) */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.mb-safe {
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+.inset-b-safe {
+  bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* keep content clear of the fixed bottom bar */
+.pb-bottombar {
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* app bar / bottom bar chrome */
+.app-bar {
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line);
+}
+
+::selection {
+  background: rgba(37, 99, 235, 0.22);
+}
+
+/* scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ═══════════════════ reusable surface/effects ═══════════════════ */
+
+@layer components {
+  .glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+    border: 1px solid var(--glass-border);
+  }
+
+  .surface-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .bg-brand-gradient {
+    background-image: linear-gradient(135deg, #2e7cf6 0%, #2563eb 48%, #6d5aed 100%);
+  }
+  .bg-subtle-gradient {
+    background-image: linear-gradient(135deg, #dbeafe 0%, #e0e7ff 100%);
+  }
+
+  .text-gradient {
+    background-image: linear-gradient(120deg, #2e7cf6, #6d5aed 65%, #8b5cf6);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .ring-focus {
+    outline: none;
+  }
+  .ring-focus:focus-visible {
+    outline: 2px solid rgba(37, 99, 235, 0.55);
+    outline-offset: 2px;
+  }
+}
+
+/* ═══════════════════ animations ═══════════════════ */
+
+@keyframes shimmer {
+  0% {
+    background-position: -468px 0;
+  }
+  100% {
+    background-position: 468px 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--soft) 25%,
+    var(--line) 37%,
+    var(--soft) 63%
+  );
+  background-size: 800px 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(20px, -26px) scale(1.06);
+  }
+}
+.animate-float-slow {
+  animation: float-slow 9s ease-in-out infinite;
+}
+.animate-float-slower {
+  animation: float-slow 13s ease-in-out infinite reverse;
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+.animate-live {
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes ticker-y {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-50%);
+  }
+}
+.animate-ticker {
+  animation: ticker-y 14s linear infinite;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-spin-slow {
+  animation: spin-slow 14s linear infinite;
+}
+
+/* ═══════════════════ Kolotibablo solver DOM styles — replicated from real site ═══════════════════ */
+
+/* .oldsolver — the captcha grid wrapper */
+.oldsolver {
+  background-color: #fff;
+  border: 2px solid #6a6a6a;
+  overflow: hidden;
+  position: relative;
+}
+.oldsolver.incorrect {
+  border-color: #d43f3f;
+  box-shadow: 0 0 0 3px rgba(212, 63, 63, 0.25);
+}
+.oldsolver.correct {
+  border-color: #2f9e44;
+  box-shadow: 0 0 0 3px rgba(47, 158, 68, 0.25);
+}
+
+.row-solver {
+  display: flex;
+  height: 166.67px;
+}
+
+/* .recaptcha-square — the clickable tile */
+.recaptcha-square {
+  border: 1px solid #fff;
+  cursor: pointer;
+  flex: 1;
+}
+.recaptcha-square:hover {
+  background-color: rgba(97, 138, 228, 0.6);
+}
+.recaptcha-square.selected {
+  background-color: rgba(34, 214, 138, 0.35);
+  outline: 3px solid #12b886;
+  outline-offset: -3px;
+}
+.recaptcha-square.active {
+  background-color: rgba(255, 255, 255, 0.65);
+}
+.recaptcha-square.correct-tile {
+  background-color: rgba(47, 158, 68, 0.4);
+  outline: 3px solid #2f9e44;
+  outline-offset: -3px;
+}
+.recaptcha-square.wrong-tile {
+  background-color: rgba(212, 63, 63, 0.4);
+  outline: 3px solid #d43f3f;
+  outline-offset: -3px;
+}
+
+/* solver comment row */
+.comment-row {
+  color: #d12243;
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+}
+.decrease-comment-xs {
+  margin-bottom: 10px;
+}
+
+/* buttons — kolotibablo style */
+.btn {
+  align-items: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  display: inline-flex;
+  font-family: "Open Sans", sans-serif;
+  font-weight: 600;
+  line-height: 1.2;
+  outline: none;
+  padding: 0.625em 1.25em;
+  text-align: center;
+  vertical-align: middle;
+}
+.btn-submit {
+  background-color: #477ed2;
+  border: 1px solid #2d64b9;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.5);
+  color: #fff !important;
+  border-radius: 2px;
+}
+.btn-submit:hover {
+  background-color: #5b8cd7;
+}
+.btn-default {
+  background-color: #e6e6e6;
+  border: 1px solid #acacac;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.5);
+  color: #000;
+}
+.btn-default:hover {
+  background-color: #d6d6d6;
+}
+
+/* work dashboard pieces */
+.score-silver {
+  background-color: #f0f3fa;
+  border-radius: 5px;
+}
+.score-gold {
+  background: linear-gradient(135deg, #ffe78b, #ffd44d);
+  border-radius: 5px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Real captcha-widget classes (Google reCAPTCHA v2 · hCaptcha ·
+   Cloudflare Turnstile). The solver panels use these exact class names
+   from the real vendors so the DOM matches the originals 1:1.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ─────────────────────── Google reCAPTCHA v2 ─────────────────────── */
+
+/* Real widget shell (Google renders its own iframe inside .g-recaptcha-mount) */
+.g-recaptcha-wrap {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.g-recaptcha-head {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.g-recaptcha-badge {
+  height: 22px;
+  width: 22px;
+}
+.g-recaptcha-head-label {
+  color: #1c1c1c;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.g-recaptcha-mount {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  padding: 16px;
+}
+.g-recaptcha-slot {
+  min-width: 304px;
+}
+.g-recaptcha-status {
+  color: #9aa0a6;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.g-recaptcha-status-error {
+  color: #e5484d;
+}
+.g-recaptcha-status-ok {
+  color: #22a06b;
+}
+/* ─────────────────────────── hCaptcha ─────────────────────────── */
+/* NOTE: never use the vendor auto-render class names (.h-captcha,
+   .cf-turnstile, .g-recaptcha) on our own wrappers — the vendor scripts scan the
+   DOM for those and would render into the wrong container. */
+.hcaptcha-card {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.hcaptcha-header {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+.hcaptcha-header-left {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.hcaptcha-logo {
+  height: 24px;
+  width: 24px;
+}
+.hcaptcha-brand-name {
+  color: #1c1c1c;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.hcaptcha-header-links {
+  align-items: center;
+  color: #9aa0a6;
+  display: flex;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 12px;
+}
+.hcaptcha-widget-status {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.hcaptcha-slot {
+  min-width: 300px;
+}
+
+/* ──────────────────── Cloudflare Turnstile ──────────────────── */
+.turnstile-card {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.turnstile-head {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  gap: 6px;
+  padding: 10px 14px;
+}
+.turnstile-brand {
+  color: #232323;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.turnstile-name {
+  color: #9aa0a6;
+  font-size: 12px;
+  font-weight: 600;
+}
+.turnstile-mount {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  padding: 16px;
+}
+.turnstile-slot {
+  min-width: 300px;
+}
+.turnstile-status {
+  color: #9aa0a6;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.turnstile-status-error {
+  color: #e5484d;
+}
+.turnstile-status-ok {
+  color: #22a06b;
+}
+
