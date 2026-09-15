@@ -16,6 +16,7 @@ export function Navbar() {
     { label: "Deals", href: "#deals" },
     { label: "Referrals", href: "#referrals" },
     { label: "FAQ", href: "#faq" },
+    { label: "Demo", href: "/demo" },
   ];
 
   return (
@@ -27,15 +28,25 @@ export function Navbar() {
 
         {/* desktop nav */}
         <nav className="hidden items-center gap-1 md:flex">
-          {links.map((l) => (
-            <a
-              key={l.href}
-              href={l.href}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-ink-2 transition hover:bg-soft hover:text-ink"
-            >
-              {l.label}
-            </a>
-          ))}
+          {links.map((l) =>
+            l.href.startsWith("/") ? (
+              <Link
+                key={l.href}
+                href={l.href}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-ink-2 transition hover:bg-soft hover:text-ink"
+              >
+                {l.label}
+              </Link>
+            ) : (
+              <a
+                key={l.href}
+                href={l.href}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-ink-2 transition hover:bg-soft hover:text-ink"
+              >
+                {l.label}
+              </a>
+            ),
+          )}
         </nav>
 
         <div className="flex items-center gap-2">
@@ -72,16 +83,27 @@ export function Navbar() {
             className="overflow-hidden border-t border-line bg-surface md:hidden"
           >
             <nav className="flex flex-col gap-1 px-4 py-4 pb-safe">
-              {links.map((l) => (
-                <a
-                  key={l.href}
-                  href={l.href}
-                  onClick={() => setOpen(false)}
-                  className="rounded-xl px-3 py-3 text-sm font-semibold text-ink-2 transition hover:bg-soft hover:text-ink"
-                >
-                  {l.label}
-                </a>
-              ))}
+              {links.map((l) =>
+                l.href.startsWith("/") ? (
+                  <Link
+                    key={l.href}
+                    href={l.href}
+                    onClick={() => setOpen(false)}
+                    className="rounded-xl px-3 py-3 text-sm font-semibold text-ink-2 transition hover:bg-soft hover:text-ink"
+                  >
+                    {l.label}
+                  </Link>
+                ) : (
+                  <a
+                    key={l.href}
+                    href={l.href}
+                    onClick={() => setOpen(false)}
+                    className="rounded-xl px-3 py-3 text-sm font-semibold text-ink-2 transition hover:bg-soft hover:text-ink"
+                  >
+                    {l.label}
+                  </a>
+                ),
+              )}
               <Link href="/login" onClick={() => setOpen(false)} className="mt-2">
                 <Button className="w-full">
                   <Gift className="size-4" /> Start earning free

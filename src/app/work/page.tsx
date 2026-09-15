@@ -24,21 +24,12 @@ import {
   Zap,
 } from "lucide-react";
 import { composeGrid } from "@/lib/compose-grid";
-import {
-  HCAPTCHA_SITEKEY,
-  HCAPTCHA_CONFIGURED,
-  waitForHcaptcha,
-} from "@/lib/hcaptcha";
-import {
-  RECAPTCHA_SITEKEY,
-  RECAPTCHA_CONFIGURED,
-  waitForRecaptcha,
-} from "@/lib/recaptcha";
-import {
-  TURNSTILE_SITEKEY,
-  TURNSTILE_CONFIGURED,
-  waitForTurnstile,
-} from "@/lib/turnstile";
+import { AWS_WAF_CAPTCHA_CONFIGURED } from "@/lib/awswaf";
+import { HCAPTCHA_CONFIGURED } from "@/lib/hcaptcha";
+import { RECAPTCHA_CONFIGURED } from "@/lib/recaptcha";
+import { TURNSTILE_CONFIGURED } from "@/lib/turnstile";
+import { AwsWafPanel, HcaptchaPanel, RecaptchaPanel, TurnstilePanel } from "@/components/captcha/panels";
+import { SetupRequiredPanel } from "@/components/captcha/setup-required-panel";
 import {
   DEFAULT_SETTINGS,
   DEFAULT_STATS,
@@ -58,13 +49,15 @@ type Round = {
   gridDataUrl: string; // composed base64 → single .gr-image challenge image
 };
 
-type ChallengeKind = "kbs" | "recaptcha" | "hcaptcha" | "cloudflare";
+type ChallengeKind = "kbs" | "recaptcha" | "hcaptcha" | "cloudflare" | "awswaf";
 
 type Activity =
   | { kind: "kbs"; round: Round | null; selected: Set<number>; locked: boolean; loading: boolean }
   | { kind: "recaptcha"; phase: "widget" | "done" }
   | { kind: "hcaptcha"; phase: "widget" | "done" }
-  | { kind: "cloudflare"; phase: "widget" | "done" };
+  | { kind: "cloudflare"; phase: "widget" | "done" }
+  | { kind: "awswaf"; phase: "widget" | "done" }
+  | { kind: "setup"; missing: string[] };
 
 interface LogLine {
   t: string;
@@ -151,24 +144,35 @@ function WorkInner() {
   }, [pushLog, setStat]);
 
   // ── Task scheduler refs ─────────────────────────────────────────
-  // KBS image captcha appears exactly ONCE — the very first task on page load.
-  // After that every task is a real challenge (Turnstile / reCAPTCHA / hCaptcha),
-  // each one chaining straight into the next.
-  const kbsServedRef = useRef(false);
+  // The KBS image captcha is the FIRST task on page load. After that every
+  // task is a real challenge (Turnstile / reCAPTCHA / hCaptcha / AWS WAF).
+  // When none of those are configured we do NOT silently re-serve the image
+  // captcha — we show an explicit setup notice instead.
   // Last dealt challenge — used to avoid showing the same one twice in a row.
   const lastChallengeRef = useRef<ChallengeKind | null>(null);
+  // Guards the "no challenge configured" warning so it is handled once.
+  const noChallengeNotifiedRef = useRef(false);
+  // Synchronous re-entry guard: `setActivity` is async, so a rapid double
+  // click on Submit/Skip could otherwise schedule two tasks for one round.
+  const resolvingRef = useRef(false);
+  // Guards the initial auto-start so dev StrictMode's double effect run cannot
+  // fetch the first image captcha twice.
+  const bootRef = useRef(false);
   // Bumped for every task so consecutive same-kind challenges remount cleanly.
   const [taskSeq, setTaskSeq] = useState(0);
   const dealChallenge = useCallback(
-    (kind: Exclude<ChallengeKind, "kbs">) => {
+    (kind: Exclude<ChallengeKind, "kbs" | "setup">) => {
       lastChallengeRef.current = kind;
+      resolvingRef.current = false; // a fresh task may be resolved again
       setTaskSeq((n) => n + 1);
       setActivity(
         kind === "cloudflare"
           ? { kind: "cloudflare", phase: "widget" }
           : kind === "hcaptcha"
             ? { kind: "hcaptcha", phase: "widget" }
-            : { kind: "recaptcha", phase: "widget" },
+            : kind === "awswaf"
+              ? { kind: "awswaf", phase: "widget" }
+              : { kind: "recaptcha", phase: "widget" },
       );
     },
     [],
@@ -178,6 +182,7 @@ function WorkInner() {
     async (auto = false) => {
       if (auto && pausedRef.current) return;
       busyRef.current = true;
+      resolvingRef.current = false; // a fresh round may be resolved again
       setActivity((a) => (a.kind === "kbs" ? { ...a, loading: true, locked: false, selected: new Set() } : { kind: "kbs", round: null, selected: new Set(), locked: false, loading: true }));
       try {
         const res = await fetch("/api/kbs/round", { cache: "no-store" });
@@ -203,6 +208,10 @@ function WorkInner() {
 
   // Auto-start: the work mode begins immediately; pause/play is the only control.
   useEffect(() => {
+    // React dev StrictMode mounts effects twice — guard so the initial image
+    // captcha is fetched exactly once.
+    if (bootRef.current) return;
+    bootRef.current = true;
     if (boot && (boot.stats.total > 0 || boot.stats.balance > 0)) {
       pushLog(
         `Restored saved progress — ${boot.stats.correct} solved, $${(boot.stats.balance / 100).toFixed(4)}`,
@@ -211,11 +220,9 @@ function WorkInner() {
     }
     setStat("Waiting for tasks…");
     pushLog("Worker online — waiting for tasks", "ok");
-    kbsServedRef.current = true; // the one-and-only KBS task, on page load
     void loadKbs(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
   // keep pause state in a ref so the scheduling timer always sees the truth
   useEffect(() => {
     pausedRef.current = paused;
@@ -223,29 +230,53 @@ function WorkInner() {
 
   // ── Task scheduler ──────────────────────────────────────────────
   // Only challenges with a real configured sitekey are dealt — no test keys,
-  // no auto-pass. If nothing is configured, fall back to the image captcha.
+  // no auto-pass. If nothing is configured we stop and show a setup notice
+  // instead of looping on the image captcha forever.
   function scheduleNext(wasCorrect: boolean) {
     solvedRef.current += 1;
+    // Never stack timers: a pending task is replaced by the newer one, so a
+    // duplicate resolve cannot queue two challenges back to back.
+    if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
+      timerRef.current = null;
       if (pausedRef.current) return;
 
-      const all: Exclude<ChallengeKind, "kbs">[] = ["cloudflare", "recaptcha", "hcaptcha"];
+      const all: Exclude<ChallengeKind, "kbs" | "setup">[] = ["cloudflare", "recaptcha", "hcaptcha", "awswaf"];
       const available = all.filter((k) =>
-        k === "cloudflare" ? TURNSTILE_CONFIGURED : k === "recaptcha" ? RECAPTCHA_CONFIGURED : HCAPTCHA_CONFIGURED,
+        k === "cloudflare"
+          ? TURNSTILE_CONFIGURED
+          : k === "recaptcha"
+            ? RECAPTCHA_CONFIGURED
+            : k === "hcaptcha"
+              ? HCAPTCHA_CONFIGURED
+              : AWS_WAF_CAPTCHA_CONFIGURED,
       );
 
       if (available.length === 0) {
-        pushLog("No real challenge configured — serving image captcha", "warn");
-        kbsServedRef.current = true;
-        void loadKbs(true);
+        // No real challenge is configured. Do NOT keep re-serving the image
+        // captcha (that was the loop); surface an actionable setup state once.
+        const missing = [
+          "NEXT_PUBLIC_TURNSTILE_SITEKEY",
+          "NEXT_PUBLIC_RECAPTCHA_SITEKEY",
+          "NEXT_PUBLIC_HCAPTCHA_SITEKEY",
+          "NEXT_PUBLIC_AWS_WAF_CAPTCHA_URL + NEXT_PUBLIC_AWS_WAF_CAPTCHA_API_KEY",
+        ];
+        setActivity({ kind: "setup", missing });
+        setStat("No captcha provider configured — add real keys in .env.local", "err");
+        if (!noChallengeNotifiedRef.current) {
+          noChallengeNotifiedRef.current = true;
+          pushLog("No real challenge configured — add a sitekey in .env.local", "err");
+        }
         return;
       }
+      noChallengeNotifiedRef.current = false;
 
-      // weighted so Turnstile & reCAPTCHA lead, hCaptcha follows
+      // weighted so Turnstile & reCAPTCHA lead, hCaptcha & AWS WAF follow
       const weighted = [
         ...available.filter((k) => k === "cloudflare").flatMap((k) => [k, k, k, k]),
         ...available.filter((k) => k === "recaptcha").flatMap((k) => [k, k, k, k]),
         ...available.filter((k) => k === "hcaptcha").flatMap((k) => [k, k]),
+        ...available.filter((k) => k === "awswaf").flatMap((k) => [k, k]),
       ];
       const options = weighted.filter((k) => k !== lastChallengeRef.current);
       const pool = options.length > 0 ? options : weighted;
@@ -256,7 +287,9 @@ function WorkInner() {
           ? "Cloudflare Turnstile verification…"
           : pick === "hcaptcha"
             ? "hCaptcha challenge…"
-            : "Google reCAPTCHA challenge…",
+            : pick === "awswaf"
+              ? "AWS WAF CAPTCHA challenge…"
+              : "Google reCAPTCHA challenge…",
         "warn",
       );
       if (pick === "cloudflare") {
@@ -265,6 +298,9 @@ function WorkInner() {
       } else if (pick === "hcaptcha") {
         dealChallenge("hcaptcha");
         pushLog("hCaptcha appeared", "warn");
+      } else if (pick === "awswaf") {
+        dealChallenge("awswaf");
+        pushLog("AWS WAF CAPTCHA appeared", "warn");
       } else {
         dealChallenge("recaptcha");
         pushLog("Google reCAPTCHA appeared", "warn");
@@ -274,27 +310,41 @@ function WorkInner() {
 
   /** play/pause — when resuming with no active round, pull a fresh task */
   function togglePause() {
-    setPaused((prev) => {
-      const next = !prev;
-      if (next) {
-        if (timerRef.current) clearTimeout(timerRef.current);
-        setStat("Paused — press play to receive tasks.", "warn");
-        pushLog("Paused by worker", "warn");
-      } else {
-        setStat("Resumed — waiting for tasks…", "info");
-        pushLog("Resumed by worker", "ok");
-        const a = activity;
-        // resume the in-flight KBS round, otherwise schedule the next task
-        if (a.kind === "kbs" && (a.round || a.loading)) return next;
-        scheduleNext(true);
+    // Compute the next state outside the updater: scheduling a task from
+    // inside a state updater is a side effect that can fire more than once.
+    const next = !paused;
+    setPaused(next);
+
+    if (next) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
-      return next;
-    });
+      setStat("Paused — press play to receive tasks.", "warn");
+      pushLog("Paused by worker", "warn");
+      return;
+    }
+
+    setStat("Resumed — waiting for tasks…", "info");
+    pushLog("Resumed by worker", "ok");
+    const a = activity;
+    // resume the in-flight KBS round, otherwise schedule the next task
+    if (a.kind === "kbs" && (a.round || a.loading)) return;
+    if (a.kind === "setup") {
+      setActivity({ kind: "kbs", round: null, selected: new Set(), locked: false, loading: true });
+      void loadKbs(true);
+      return;
+    }
+    scheduleNext(true);
   }
 
   function verifyKbs() {
     const a = activity;
     if (a.kind !== "kbs" || a.locked || a.loading || !a.round) return;
+    // `setActivity` is async, so guard re-entry synchronously — otherwise a
+    // fast double click submits the same round twice and queues two tasks.
+    if (resolvingRef.current) return;
+    resolvingRef.current = true;
     const chosen = new Set(a.selected);
     const correctSet = new Set(a.round.tiles.filter((t) => t.isTarget).map((t) => t.index));
     const ok = chosen.size === correctSet.size && [...chosen].every((i) => correctSet.has(i));
@@ -365,6 +415,20 @@ function WorkInner() {
     scheduleNext(true);
   }
 
+  // ——— AWS WAF CAPTCHA ———
+  function awsWafDone(ok: boolean) {
+    setActivity({ kind: "awswaf", phase: "done" });
+    recordChallenge(ok);
+    if (ok) {
+      setStat("AWS WAF token received", "ok");
+      pushLog("AWS WAF CAPTCHA solved", "ok");
+    } else {
+      setStat("AWS WAF CAPTCHA failed — retrying", "err");
+      pushLog("AWS WAF CAPTCHA failed", "err");
+    }
+    scheduleNext(ok);
+  }
+
   const ch = activity.kind;
   const accuracy = total ? Math.round((correct / total) * 100) : 0;
 
@@ -375,9 +439,14 @@ function WorkInner() {
         ? "Recaptcha V2"
         : ch === "hcaptcha"
           ? "hCaptcha"
-          : "Cloudflare Turnstile";
+          : ch === "awswaf"
+            ? "AWS WAF Captcha"
+            : ch === "setup"
+              ? "Setup required"
+              : "Cloudflare Turnstile";
 
-  const jobBid = ch === "recaptcha" ? "$0.10 per 1000 tasks" : "$0.40 per 1000 tasks";
+  const jobBid =
+    ch === "recaptcha" ? "$0.10 per 1000 tasks" : ch === "awswaf" ? "$0.20 per 1000 tasks" : "$0.40 per 1000 tasks";
 
   return (
     <div className="mode-work flex min-h-[100dvh] flex-col bg-canvas">
@@ -586,6 +655,8 @@ function WorkInner() {
                     }
                     onVerify={verifyKbs}
                     onSkip={() => {
+                      if (resolvingRef.current) return;
+                      resolvingRef.current = true;
                       pushLog("Skipped captcha", "warn");
                       scheduleNext(false);
                     }}
@@ -601,8 +672,14 @@ function WorkInner() {
                 )}
 
                 {ch === "cloudflare" && (
-                  <CloudflarePanel key={`cf-${taskSeq}`} onPass={cloudflarePass} />
+                  <TurnstilePanel key={`cf-${taskSeq}`} onPass={cloudflarePass} />
                 )}
+
+                {ch === "awswaf" && (
+                  <AwsWafPanel key={`awswaf-${taskSeq}`} onDone={awsWafDone} />
+                )}
+
+                {ch === "setup" && <SetupRequiredPanel missing={activity.kind === "setup" ? activity.missing : []} />}
               </>
             )}
 
@@ -821,422 +898,6 @@ function KbsSolverView({
         </>
       )}
     </div>
-  );
-}
-
-/* ═══════════ reCAPTCHA v2 — REAL widget (google.com/recaptcha) ═══════════
- * Embeds the official Google reCAPTCHA v2 checkbox widget via explicit
- * rendering. Google renders its own checkbox + image/audio challenge and calls
- * `callback` with a token on success. We reset on error/expiry so a fresh
- * challenge appears without a page reload.
- */
-function RecaptchaPanel({ onDone }: { onDone: (ok: boolean) => void }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const widgetIdRef = useRef<number | null>(null);
-  const settledRef = useRef(false); // fires at most once per panel instance
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "verified" | "error">("loading");
-  const [message, setMessage] = useState("Loading reCAPTCHA…");
-
-  useEffect(() => {
-    if (!RECAPTCHA_CONFIGURED) return;
-    let cancelled = false;
-    const settle = (ok: boolean) => {
-      if (cancelled || settledRef.current) return;
-      settledRef.current = true;
-      onDone(ok);
-    };
-    const later = (fn: () => void, ms: number) => {
-      timersRef.current.push(setTimeout(fn, ms));
-    };
-
-    (async () => {
-      try {
-        const g = await waitForRecaptcha();
-        if (cancelled || !containerRef.current || !g) {
-          if (!cancelled) {
-            setStatus("error");
-            setMessage("Could not load reCAPTCHA. Check your connection and retry.");
-          }
-          return;
-        }
-
-        widgetIdRef.current = g.render(containerRef.current, {
-          sitekey: RECAPTCHA_SITEKEY,
-          theme: "light",
-          size: "normal",
-          callback: () => {
-            setStatus("verified");
-            setMessage("Success! Verifying…");
-            later(() => settle(true), 600);
-          },
-          "error-callback": () => {
-            if (settledRef.current) return;
-            setStatus("error");
-            setMessage("reCAPTCHA error — please retry.");
-            later(() => {
-              if (cancelled) return;
-              if (widgetIdRef.current !== null && window.grecaptcha) {
-                window.grecaptcha.reset(widgetIdRef.current);
-              }
-              setStatus("ready");
-              setMessage("Please verify you are human.");
-            }, 1200);
-          },
-          "expired-callback": () => {
-            if (settledRef.current) return;
-            setStatus("ready");
-            setMessage("Challenge expired — please verify again.");
-          },
-        });
-
-        setStatus("ready");
-        setMessage("Please verify you are human.");
-      } catch {
-        if (!cancelled) {
-          setStatus("error");
-          setMessage("Could not load reCAPTCHA. Check your connection and retry.");
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true; // blocks any in-flight delayed callback from this panel
-      timersRef.current.forEach(clearTimeout);
-      timersRef.current = [];
-      widgetIdRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (!RECAPTCHA_CONFIGURED) {
-    return <WidgetNotConfigured provider="reCAPTCHA" envVar="NEXT_PUBLIC_RECAPTCHA_SITEKEY" />;
-  }
-
-  return (
-    <div className="g-recaptcha-wrap">
-      <div className="g-recaptcha-head">
-        <RecaptchaBadge />
-        <span className="g-recaptcha-head-label">reCAPTCHA</span>
-      </div>
-
-      {/* REAL reCAPTCHA widget mounts here */}
-      <div className="g-recaptcha-mount">
-        <div ref={containerRef} className="g-recaptcha-slot" />
-      </div>
-
-      <p
-        className={`g-recaptcha-status${
-          status === "error" ? " g-recaptcha-status-error" : status === "verified" ? " g-recaptcha-status-ok" : ""
-        }`}
-      >
-        {message}
-      </p>
-    </div>
-  );
-}
-
-/** Shown when a real sitekey is missing for a widget. */
-function WidgetNotConfigured({ provider, envVar }: { provider: string; envVar: string }) {
-  return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 px-6 py-10 text-center">
-      <span className="grid size-11 place-items-center rounded-2xl bg-warning/15 text-warning">
-        <AlertTriangle className="size-5" />
-      </span>
-      <p className="text-sm font-bold text-ink">{provider} not configured</p>
-      <p className="max-w-xs text-xs leading-relaxed text-ink-2">
-        Set <code className="rounded bg-soft px-1.5 py-0.5 font-mono text-[11px] text-ink">{envVar}</code> in{" "}
-        <code className="rounded bg-soft px-1.5 py-0.5 font-mono text-[11px] text-ink">.env.local</code> to enable
-        real {provider} challenges. Test keys are intentionally disabled.
-      </p>
-    </div>
-  );
-}
-
-function RecaptchaBadge() {  return (
-    <svg viewBox="0 0 48 48" className="g-recaptcha-badge" aria-hidden>
-      <path
-        fill="#4285f4"
-        d="M24 4c-6.3 0-11.9 3-15.5 7.6L4 7v14h14l-6-6a14 14 0 0 1 12-6.6c6.2 0 11.5 4 13.4 9.6l5.4-2A20 20 0 0 0 24 4z"
-      />
-      <path
-        fill="#1a73e8"
-        d="M44 14h-4.7l-5.4 2c.1.6.1 1.3.1 2a14 14 0 0 1-22 11.5l-5.5 2.1A20 20 0 0 0 44 24c0-1.4-.1-2.7-.4-4z"
-      />
-      <path fill="#4285f4" d="M4 27v14h14l-5-5a20 20 0 0 1-9-9z" />
-    </svg>
-  );
-}
-
-/* ═══════════ hCaptcha — REAL widget (js.hcaptcha.com) ═══════════
- * Embeds the official hCaptcha widget via explicit rendering. The widget
- * renders its own checkbox + challenge (image/audio) and calls `callback`
- * with a token on success. We reset it on failure/expiry so a fresh challenge
- * appears without a page reload.
- */
-function HcaptchaPanel({ onDone }: { onDone: (ok: boolean) => void }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const widgetIdRef = useRef<string | null>(null);
-  const settledRef = useRef(false);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "verified" | "error">("loading");
-  const [message, setMessage] = useState("Loading hCaptcha…");
-
-  useEffect(() => {
-    if (!HCAPTCHA_CONFIGURED) return;
-    let cancelled = false;
-    const settle = (ok: boolean) => {
-      if (cancelled || settledRef.current) return;
-      settledRef.current = true;
-      onDone(ok);
-    };
-    const later = (fn: () => void, ms: number) => {
-      timersRef.current.push(setTimeout(fn, ms));
-    };
-
-    (async () => {
-      try {
-        const h = await waitForHcaptcha();
-        if (cancelled || !containerRef.current || !h) {
-          if (!cancelled) {
-            setStatus("error");
-            setMessage("Could not load hCaptcha. Check your connection and retry.");
-          }
-          return;
-        }
-
-        widgetIdRef.current = h.render(containerRef.current, {
-          sitekey: HCAPTCHA_SITEKEY,
-          theme: "light",
-          size: "normal",
-          callback: () => {
-            setStatus("verified");
-            setMessage("Success! Verifying…");
-            later(() => settle(true), 600);
-          },
-          "error-callback": () => {
-            if (settledRef.current) return;
-            setStatus("error");
-            setMessage("hCaptcha error — please retry.");
-            later(() => {
-              if (cancelled) return;
-              if (widgetIdRef.current && window.hcaptcha) window.hcaptcha.reset(widgetIdRef.current);
-              setStatus("ready");
-              setMessage("Please verify you are human.");
-            }, 1200);
-          },
-          "expired-callback": () => {
-            if (settledRef.current) return;
-            setStatus("ready");
-            setMessage("Challenge expired — please verify again.");
-          },
-        });
-
-        setStatus("ready");
-        setMessage("Please verify you are human.");
-      } catch {
-        if (!cancelled) {
-          setStatus("error");
-          setMessage("Could not load hCaptcha. Check your connection and retry.");
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      timersRef.current.forEach(clearTimeout);
-      timersRef.current = [];
-      if (widgetIdRef.current && window.hcaptcha) {
-        try {
-          window.hcaptcha.remove(widgetIdRef.current);
-        } catch {
-          /* ignore */
-        }
-      }
-      widgetIdRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (!HCAPTCHA_CONFIGURED) {
-    return <WidgetNotConfigured provider="hCaptcha" envVar="NEXT_PUBLIC_HCAPTCHA_SITEKEY" />;
-  }
-
-  return (
-    <div className="hcaptcha-card">
-      <div className="hcaptcha-header">
-        <div className="hcaptcha-header-left">
-          <HcaptchaLogo />
-          <span className="hcaptcha-brand-name">hCaptcha</span>
-        </div>
-        <div className="hcaptcha-header-links">
-          <a href="https://www.hcaptcha.com/privacy" target="_blank" rel="noreferrer" className="hidden sm:inline">
-            Privacy
-          </a>
-          <a href="https://www.hcaptcha.com/terms" target="_blank" rel="noreferrer" className="hidden sm:inline">
-            Terms
-          </a>
-          <span aria-hidden>🌐</span>
-        </div>
-      </div>
-
-      {/* REAL hCaptcha widget mounts here */}
-      <div className="flex min-h-[96px] items-center justify-center px-5 py-5">
-        <div ref={containerRef} className="hcaptcha-slot" />
-      </div>
-
-      <p
-        className={`hcaptcha-widget-status ${
-          status === "error" ? "text-[#e5484d]" : status === "verified" ? "text-[#22a06b]" : "text-slate-400"
-        }`}
-      >
-        {message}
-      </p>
-    </div>
-  );
-}
-
-function HcaptchaLogo() {
-  return (
-    <svg viewBox="0 0 32 32" className="hcaptcha-logo" aria-hidden>
-      <rect x="1" y="1" width="30" height="30" rx="6" fill="#0074BF" />
-      <path
-        d="M11 8.5v4.2c.9-.9 2.1-1.5 3.6-1.5 2.9 0 4.6 1.9 4.6 4.8v6.5h-3.4v-6c0-1.6-.8-2.5-2.2-2.5-1.5 0-2.6 1-2.6 2.9v5.6H7.6V8.5H11z"
-        fill="#fff"
-      />
-    </svg>
-  );
-}
-
-/* ═══════════ Cloudflare Turnstile — REAL widget ═══════════
- * Embeds the official Turnstile widget via explicit rendering. Cloudflare
- * renders its own checkbox/challenge (in an iframe) and calls `callback` with a
- * token on success. We reset on error/expiry so a fresh challenge can run.
- */
-function CloudflarePanel({ onPass }: { onPass: () => void }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const widgetIdRef = useRef<string | null>(null);
-  const settledRef = useRef(false);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "verified" | "error">("loading");
-  const [message, setMessage] = useState("Loading Turnstile…");
-
-  useEffect(() => {
-    if (!TURNSTILE_CONFIGURED) return;
-    let cancelled = false;
-    const settle = () => {
-      if (cancelled || settledRef.current) return;
-      settledRef.current = true;
-      onPass();
-    };
-    const later = (fn: () => void, ms: number) => {
-      timersRef.current.push(setTimeout(fn, ms));
-    };
-
-    (async () => {
-      try {
-        const t = await waitForTurnstile();
-        if (cancelled || !containerRef.current || !t) {
-          if (!cancelled) {
-            setStatus("error");
-            setMessage("Could not load Turnstile. Check your connection and retry.");
-          }
-          return;
-        }
-
-        widgetIdRef.current = t.render(containerRef.current, {
-          sitekey: TURNSTILE_SITEKEY,
-          theme: "light",
-          size: "normal",
-          callback: () => {
-            setStatus("verified");
-            setMessage("Success! Token received.");
-            later(settle, 600);
-          },
-          "error-callback": () => {
-            if (settledRef.current) return;
-            setStatus("error");
-            setMessage("Turnstile error — please retry.");
-            later(() => {
-              if (cancelled) return;
-              if (widgetIdRef.current && window.turnstile) window.turnstile.reset(widgetIdRef.current);
-              setStatus("ready");
-              setMessage("Verify you are human.");
-            }, 1400);
-          },
-          "expired-callback": () => {
-            if (settledRef.current) return;
-            setStatus("ready");
-            setMessage("Challenge expired — please verify again.");
-          },
-        });
-
-        setStatus("ready");
-        setMessage("Verify you are human.");
-      } catch {
-        if (!cancelled) {
-          setStatus("error");
-          setMessage("Could not load Turnstile. Check your connection and retry.");
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      timersRef.current.forEach(clearTimeout);
-      timersRef.current = [];
-      if (widgetIdRef.current && window.turnstile) {
-        try {
-          window.turnstile.remove(widgetIdRef.current);
-        } catch {
-          /* ignore */
-        }
-      }
-      widgetIdRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (!TURNSTILE_CONFIGURED) {
-    return <WidgetNotConfigured provider="Cloudflare Turnstile" envVar="NEXT_PUBLIC_TURNSTILE_SITEKEY" />;
-  }
-
-  return (
-    <div className="turnstile-card">
-      <div className="turnstile-head">
-        <CloudflareLogo />
-        <span className="turnstile-brand">CLOUDFLARE</span>
-        <span className="turnstile-name">Turnstile</span>
-      </div>
-
-      {/* REAL Turnstile widget mounts here */}
-      <div className="turnstile-mount">
-        <div ref={containerRef} className="turnstile-slot" />
-      </div>
-
-      <p
-        className={`turnstile-status${
-          status === "error" ? " turnstile-status-error" : status === "verified" ? " turnstile-status-ok" : ""
-        }`}
-      >
-        {message}
-      </p>
-    </div>
-  );
-}
-
-function CloudflareLogo() {
-  return (
-    <svg viewBox="0 0 96 42" className="h-[22px] w-auto" aria-hidden>
-      <path
-        fill="#f6821f"
-        d="M62.6 26.6c.7-2.3-.5-4.4-2.7-4.9-1.1-.3-2.3-.1-3.3.5-.7-2.3-2.8-3.9-5.2-3.9-1.4 0-2.7.5-3.7 1.5-.9-.8-2.1-1.3-3.4-1.3-2.9 0-5.2 2.3-5.2 5.2 0 .3 0 .6.1.9h23.9c.3-1.3-.1-2.5-.5-3z"
-      />
-      <path
-        fill="#fbad41"
-        d="M74.3 22.9c-.2-.8-.8-1.3-1.6-1.3-.3 0-.6.1-.9.2-.5-1.5-1.9-2.6-3.6-2.6-1 0-1.9.4-2.6 1.1-.4-.3-.9-.5-1.5-.5-1.7 0-3.1 1.4-3.1 3.1 0 .2 0 .5.1.7h17.4c.2-.9-.1-1.8-.6-2.6-.2.6-.6 1.2-1.1 1.6-.7.1-1.4.2-2.1.2h-.4z"
-      />
-    </svg>
   );
 }
 

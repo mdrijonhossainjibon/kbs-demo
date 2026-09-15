@@ -487,6 +487,16 @@ a {
   font-weight: 700;
   letter-spacing: -0.01em;
 }
+.hcaptcha-demo-badge {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #475569;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+}
 .hcaptcha-header-links {
   align-items: center;
   color: #9aa0a6;
@@ -553,6 +563,352 @@ a {
   color: #e5484d;
 }
 .turnstile-status-ok {
+  color: #22a06b;
+}
+
+/* ───────────────────────── AWS WAF CAPTCHA ───────────────────────── */
+.awswaf-card {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.awswaf-head {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.awswaf-brand {
+  color: #232323;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.awswaf-badge {
+  background: #ff9900;
+  border-radius: 4px;
+  color: #232f3e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+}
+.awswaf-mount {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  padding: 16px;
+}
+/* The SDK measures this node's offsetWidth when `dynamicWidth: true`, so it
+   must be allowed to fill the card instead of shrinking to its content. */
+.awswaf-slot {
+  min-width: 0;
+  width: 100%;
+}
+.awswaf-status {
+  color: #9aa0a6;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.awswaf-status-error {
+  color: #e5484d;
+}
+.awswaf-status-ok {
+  color: #22a06b;
+}
+
+/* ───────────────────────── GeeTest v4 ───────────────────────── */
+.geetest-card {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.geetest-head {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.geetest-badge {
+  background: #1f8fff;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+}
+.geetest-brand {
+  color: #232323;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.geetest-mount {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  padding: 16px;
+}
+.geetest-slot {
+  min-width: 0;
+  width: 100%;
+}
+.geetest-status {
+  color: #9aa0a6;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.geetest-status-error {
+  color: #e5484d;
+}
+.geetest-status-ok {
+  color: #22a06b;
+}
+
+/* ───────────────────────── Arkose FunCAPTCHA ───────────────────────── */
+.arkose-card {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.arkose-head {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.arkose-badge {
+  background: #0b0f19;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+}
+.arkose-brand {
+  color: #232323;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.arkose-demo-badge {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #475569;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-left: auto;
+  padding: 2px 6px;
+}
+.arkose-mount {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  padding: 16px;
+}
+.arkose-slot {
+  min-width: 0;
+  width: 100%;
+}
+.arkose-status {
+  color: #9aa0a6;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.arkose-status-error {
+  color: #e5484d;
+}
+.arkose-status-ok {
+  color: #22a06b;
+}
+/* Runtime public-key entry: Arkose keys are domain-locked, so the demo lets you
+   paste a key registered for the host you are testing from. */
+.arkose-keyrow {
+  align-items: center;
+  border-top: 1px solid #eee;
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px 12px;
+}
+.arkose-keyinput {
+  background: #fff;
+  border: 1px solid #cfcfcf;
+  border-radius: 4px;
+  color: #232323;
+  flex: 1 1 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+}
+.arkose-keyinput:focus {
+  border-color: #477ed2;
+  box-shadow: 0 0 0 2px rgba(71, 126, 210, 0.18);
+  outline: none;
+}
+.arkose-keybtn {
+  background: #0b0f19;
+  border-radius: 4px;
+  color: #fff;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  height: 32px;
+  padding: 0 12px;
+  transition: opacity 0.15s ease;
+}
+.arkose-keybtn:disabled {
+  opacity: 0.4;
+}
+.arkose-keybtn-ghost {
+  background: #e6e6e6;
+  color: #4b4b4b;
+}
+
+/* ───────────────────────── Text-based CAPTCHA ───────────────────────── */
+.textcap-card {
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  width: 100%;
+}
+.textcap-head {
+  align-items: center;
+  border-bottom: 1px solid #e6e6e6;
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.textcap-badge {
+  background: #475569;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+}
+.textcap-brand {
+  color: #232323;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.textcap-mount {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 96px;
+  padding: 16px;
+}
+.textcap-image {
+  border: 1px solid #e6e6e6;
+  border-radius: 4px;
+  display: block;
+  height: auto;
+  max-width: 100%;
+  user-select: none;
+  width: 260px;
+}
+.textcap-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  padding: 0 16px 12px;
+}
+.textcap-input {
+  background: #fff;
+  border: 1px solid #cfcfcf;
+  border-radius: 4px;
+  color: #232323;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  height: 38px;
+  letter-spacing: 0.22em;
+  padding: 0 12px;
+  text-align: center;
+  text-transform: uppercase;
+  width: 140px;
+}
+.textcap-input:focus {
+  border-color: #477ed2;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(71, 126, 210, 0.2);
+}
+.textcap-submit {
+  background: #477ed2;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  height: 38px;
+  padding: 0 18px;
+  transition: background-color 0.15s ease;
+}
+.textcap-submit:hover:not(:disabled) {
+  background: #5b8cd7;
+}
+.textcap-submit:disabled {
+  opacity: 0.55;
+}
+.textcap-refresh {
+  align-items: center;
+  background: #e6e6e6;
+  border-radius: 4px;
+  color: #4b4b4b;
+  display: inline-flex;
+  height: 38px;
+  justify-content: center;
+  transition: background-color 0.15s ease;
+  width: 38px;
+}
+.textcap-refresh:hover:not(:disabled) {
+  background: #d6d6d6;
+}
+.textcap-refresh:disabled {
+  opacity: 0.55;
+}
+.textcap-status {
+  color: #9aa0a6;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 16px 14px;
+  text-align: center;
+}
+.textcap-status-error {
+  color: #e5484d;
+}
+.textcap-status-ok {
   color: #22a06b;
 }
 
