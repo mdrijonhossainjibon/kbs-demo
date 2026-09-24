@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import {
   ARKOSE_PUBLIC_KEY,
@@ -20,7 +20,15 @@ import {
   GEETEST_EFFECTIVE_CAPTCHA_ID,
   waitForGeetest,
   type GeetestCaptchaInstance,
+  type GeetestProduct,
 } from "@/lib/geetest";
+import {
+  GEETEST_V3_USING_DEMO_GT,
+  waitForGeetestV3,
+  type GeetestV3Challenge,
+  type GeetestV3Instance,
+  type GeetestV3Product,
+} from "@/lib/geetest-v3";
 import {
   HCAPTCHA_CONFIGURED,
   HCAPTCHA_EFFECTIVE_SITEKEY,
@@ -28,6 +36,15 @@ import {
   waitForHcaptcha,
 } from "@/lib/hcaptcha";
 import { RECAPTCHA_CONFIGURED, RECAPTCHA_SITEKEY, waitForRecaptcha } from "@/lib/recaptcha";
+import {
+  RECAPTCHA_ENTERPRISE_CONFIGURED,
+  RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY,
+  RECAPTCHA_ENTERPRISE_USING_FALLBACK,
+  RECAPTCHA_UNIVERSAL_KEY,
+  clearRecaptchaEnterprise,
+  waitForRecaptchaEnterprise,
+  watchForQrChallenge,
+} from "@/lib/recaptcha-enterprise";
 import { TURNSTILE_CONFIGURED, TURNSTILE_SITEKEY, waitForTurnstile } from "@/lib/turnstile";
 import { WidgetNotConfigured } from "@/components/captcha/widget-not-configured";
 
@@ -542,12 +559,24 @@ export function AwsWafPanel({ onDone }: { onDone: (ok: boolean) => void }) {
 }
 
 /* ═══════════ GeeTest v4 — REAL widget (static.geetest.com/v4/gt4.js) ═══════════
- * `initGeetest4({ captchaId, product }, cb)` hands back a captcha object; we
- * `appendTo` our container, then read the payload with `getValidate()` inside
- * `onSuccess`. `reset()` lets a failed attempt run a fresh slider without a
- * remount, which the vendor API supports directly.
+ * `initGeetest4({ captchaId, product }, cb)` hands back a captcha object; for the
+ * `float`/`popup` products we `appendTo` our container, while `bind` renders a
+ * button and reveals the challenge via `showCaptcha()`. `getValidate()` is read
+ * inside `onSuccess`, and `reset()` lets a failed attempt retry in place.
  */
-export function GeetestPanel({ onDone }: { onDone: (ok: boolean) => void }) {
+export function GeetestPanel({
+  onDone,
+  product = "float",
+  riskType = "slide",
+  label,
+}: {
+  onDone: (ok: boolean) => void;
+  product?: GeetestProduct;
+  /** v4 challenge form (`slide`, `nine`, `winlinze`, `match`, `icon`, `ai`…). */
+  riskType?: string;
+  /** Optional header label (e.g. "Image", "Gobang"). */
+  label?: string;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const captchaRef = useRef<GeetestCaptchaInstance | null>(null);
   const settledRef = useRef(false);
@@ -566,6 +595,8 @@ export function GeetestPanel({ onDone }: { onDone: (ok: boolean) => void }) {
     const later = (fn: () => void, ms: number) => {
       timersRef.current.push(setTimeout(fn, ms));
     };
+    const readyHint =
+      product === "bind" ? "Click the button to open the challenge." : challengeHint(riskType);
 
     (async () => {
       try {
@@ -581,9 +612,10 @@ export function GeetestPanel({ onDone }: { onDone: (ok: boolean) => void }) {
         init(
           {
             captchaId: GEETEST_EFFECTIVE_CAPTCHA_ID,
-            product: "float",
+            product,
             language: "eng",
-            riskType: "slide",
+            riskType,
+            randomKey: true,
           },
           (captcha) => {
             if (cancelled || !containerRef.current) return;
@@ -606,18 +638,29 @@ export function GeetestPanel({ onDone }: { onDone: (ok: boolean) => void }) {
                   /* ignore */
                 }
                 setStatus("ready");
-                setMessage("Slide to fit the puzzle piece.");
+                setMessage(readyHint);
               }, 1200);
             });
             captcha.onClose(() => {
               if (settledRef.current) return;
               setStatus("ready");
-              setMessage("Challenge closed — slide again to continue.");
+              setMessage(
+                product === "bind"
+                  ? "Challenge closed — click again to continue."
+                  : "Challenge closed — try again to continue.",
+              );
             });
 
-            captcha.appendTo(containerRef.current);
-            setStatus("ready");
-            setMessage("Slide to fit the puzzle piece.");
+            if (product === "bind") {
+              captcha.onReady(() => {
+                setStatus("ready");
+                setMessage(readyHint);
+              });
+            } else {
+              captcha.appendTo(containerRef.current);
+              setStatus("ready");
+              setMessage(readyHint);
+            }
           },
         );
       } catch {
@@ -640,7 +683,7 @@ export function GeetestPanel({ onDone }: { onDone: (ok: boolean) => void }) {
       captchaRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [product, riskType]);
 
   if (!GEETEST_CONFIGURED) {
     return <WidgetNotConfigured provider="GeeTest" envVar="NEXT_PUBLIC_GEETEST_CAPTCHA_ID" />;
@@ -650,11 +693,274 @@ export function GeetestPanel({ onDone }: { onDone: (ok: boolean) => void }) {
     <div className="geetest-card">
       <div className="geetest-head">
         <span className="geetest-badge">GEETEST</span>
-        <span className="geetest-brand">GeeTest v4</span>
+        <span className="geetest-brand">GeeTest v4 · {label ?? PRODUCT_LABEL[product] ?? product}</span>
       </div>
 
       <div className="geetest-mount">
         <div ref={containerRef} className="geetest-slot" />
+        {product === "bind" && (
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                captchaRef.current?.showCaptcha();
+              } catch {
+                /* ignore */
+              }
+            }}
+            disabled={status === "loading"}
+            className="geetest-bindbtn"
+          >
+            Open challenge
+          </button>
+        )}
+      </div>
+
+      <p
+        className={`geetest-status${
+          status === "error" ? " geetest-status-error" : status === "verified" ? " geetest-status-ok" : ""
+        }`}
+      >
+        {message}
+      </p>
+    </div>
+  );
+}
+
+/** Display label for each GeeTest product/animation style. */
+const PRODUCT_LABEL: Record<string, string> = {
+  float: "Float",
+  popup: "Popup",
+  bind: "Bind",
+  custom: "Custom",
+};
+
+/** Human hint matching the v4 challenge form selected via `riskType`. */
+function challengeHint(riskType: string): string {
+  switch (riskType) {
+    case "nine":
+      return "Select the matching images in order.";
+    case "winlinze":
+      return "Play Gobang — line up five in a row to pass.";
+    case "match":
+      return "Clear the icons by matching pairs.";
+    case "icon":
+      return "Tap the requested icons in the correct order.";
+    case "ai":
+      return "Complete the challenge to continue.";
+    default:
+      return "Slide to fit the puzzle piece.";
+  }
+}
+
+/** Display label for each v3 challenge form. */
+const CHALLENGE_LABEL: Record<string, string> = {
+  slide: "Slide",
+  click: "Click",
+  voice: "Voice",
+  icon: "Icon",
+  fullpage: "Fullpage",
+};
+
+/** Human hint matching the v3 challenge form. */
+function v3ChallengeHint(challengeType: string): string {
+  switch (challengeType) {
+    case "click":
+      return "Tap the requested characters in order.";
+    case "voice":
+      return "Press play, then type the characters you hear.";
+    case "icon":
+      return "Tap the requested icons in the correct order.";
+    case "fullpage":
+      return "Press the button to verify — a puzzle only appears for risky sessions.";
+    default:
+      return "Slide to fit the puzzle piece.";
+  }
+}
+
+/* ═══════════ GeeTest v3 — REAL legacy widget (static.geetest.com/static/tools/gt.js) ═══════════
+ * v3 is a separate protocol from v4: `initGeetest({ gt, challenge }, cb)` needs a
+ * server-registered challenge, which we fetch from `/api/geetest/register`. The
+ * instance exposes `onReady/onSuccess/onError/onClose/onRefresh` and `getValidate()`.
+ * Unlike v4 there is no `captchaId`; the `gt` identifies the account, and the
+ * `challenge` is single-use — every failed attempt refetches via `reset()` + a
+ * fresh challenge, so the panel re-registers then re-inits the widget.
+ */
+export function GeetestV3Panel({
+  onDone,
+  product = "float",
+  challengeType = "slide",
+}: {
+  onDone: (ok: boolean) => void;
+  product?: GeetestV3Product;
+  /** v3 challenge form: the register route mints the matching gt/challenge. */
+  challengeType?: GeetestV3Challenge;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const captchaRef = useRef<GeetestV3Instance | null>(null);
+  const settledRef = useRef(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [status, setStatus] = useState<WidgetStatus>("loading");
+  const [message, setMessage] = useState("Loading GeeTest v3…");
+  // Bumped to force a full re-init (fresh challenge + widget) after a miss.
+  const [attempt, setAttempt] = useState(0);
+  // `product: "custom"` centers the pop-out challenge inside a caller-provided
+  // area, so it needs a stable id that exists before `initGeetest` runs.
+  const areaId = `geetest-v3-area-${useId().replace(/:/g, "")}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    const settle = (ok: boolean) => {
+      if (cancelled || settledRef.current) return;
+      settledRef.current = true;
+      onDone(ok);
+    };
+    const later = (fn: () => void, ms: number) => {
+      timersRef.current.push(setTimeout(fn, ms));
+    };
+
+    const clearContainer = () => {
+      try {
+        captchaRef.current?.destroy();
+      } catch {
+        /* ignore */
+      }
+      captchaRef.current = null;
+      if (containerRef.current) containerRef.current.innerHTML = "";
+    };
+
+    /** Refetch a challenge and re-init the widget in place. */
+    const restart = () => {
+      if (cancelled || settledRef.current) return;
+      clearContainer();
+      setStatus("loading");
+      setMessage("Loading GeeTest v3…");
+      later(() => setAttempt((n) => n + 1), 150);
+    };
+
+    const readyHint =
+      product === "bind" ? "Click the button to open the challenge." : v3ChallengeHint(challengeType);
+
+    (async () => {
+      try {
+        const [init, res] = await Promise.all([
+          waitForGeetestV3(),
+          fetch(`/api/geetest/register?type=${challengeType}`, { cache: "no-store" }),
+        ]);
+        if (cancelled || !containerRef.current) return;
+        if (!init || !res.ok) {
+          setStatus("error");
+          setMessage("Could not load GeeTest v3. Check your connection and retry.");
+          return;
+        }
+
+        const data = (await res.json()) as { gt?: string; challenge?: string; new_captcha?: boolean };
+        if (!data.gt || !data.challenge) {
+          setStatus("error");
+          setMessage("Could not register the GeeTest v3 challenge. Please retry.");
+          return;
+        }
+
+        init(
+          {
+            gt: data.gt,
+            challenge: data.challenge,
+            offline: false,
+            new_captcha: data.new_captcha ?? true,
+            product,
+            lang: "en",
+            https: true,
+            ...(product === "custom" ? { area: `#${areaId}` } : {}),
+          },
+          (captcha) => {
+            if (cancelled || !containerRef.current) return;
+            captchaRef.current = captcha;
+
+            captcha.onReady(() => {
+              setStatus("ready");
+              setMessage(readyHint);
+            });
+            captcha.onSuccess(() => {
+              setStatus("verified");
+              setMessage("Success! Verifying…");
+              later(() => settle(true), 600);
+            });
+            captcha.onError(() => {
+              if (settledRef.current) return;
+              setStatus("error");
+              setMessage("GeeTest v3 error — loading a fresh challenge…");
+              later(restart, 1200);
+            });
+            captcha.onClose(() => {
+              if (settledRef.current) return;
+              setStatus("ready");
+              setMessage(
+                product === "bind" ? "Challenge closed — click again to continue." : "Challenge closed — slide again to continue.",
+              );
+            });
+
+            if (product === "bind") {
+              // `bind` has no visible vendor button: `appendTo` is invalid and the
+              // challenge is opened by our own button calling `verify()`.
+              setStatus("ready");
+              setMessage(readyHint);
+            } else {
+              captcha.appendTo(containerRef.current);
+              setStatus("ready");
+              setMessage(readyHint);
+            }
+          },
+        );
+      } catch {
+        if (!cancelled) {
+          setStatus("error");
+          setMessage("Could not load GeeTest v3. Check your connection and retry.");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+      clearContainer();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt, product, challengeType]);
+
+  return (
+    <div className="geetest-card">
+      <div className="geetest-head">
+        <span className="geetest-badge">GEETEST</span>
+        <span className="geetest-brand">
+          GeeTest v3 · {CHALLENGE_LABEL[challengeType] ?? challengeType}
+        </span>
+        {GEETEST_V3_USING_DEMO_GT && (
+          <span className="geetest-demo-badge" title="No NEXT_PUBLIC_GEETEST_V3_GT set">
+            DEMO
+          </span>
+        )}
+      </div>
+
+      <div className="geetest-mount">
+        <div ref={containerRef} className="geetest-slot" />
+        {product === "custom" && <div id={areaId} className="geetest-area" />}
+        {product === "bind" && (
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                captchaRef.current?.verify();
+              } catch {
+                /* ignore */
+              }
+            }}
+            disabled={status === "loading"}
+            className="geetest-bindbtn"
+          >
+            Open challenge
+          </button>
+        )}
       </div>
 
       <p
@@ -1043,4 +1349,165 @@ export function TextCaptchaPanel({ onDone }: { onDone: (ok: boolean) => void }) 
       </p>
     </div>
   );
+}
+
+/* ═══════════ Google reCAPTCHA Enterprise / Fraud Defense — QR challenge ═══════════
+ * The QR-code challenge is a Fraud Defense feature (released 2026-07-24). It
+ * requires a **Universal key** put on Google's QR allowlist, and the challenge
+ * type is chosen SERVER-SIDE by the key's `challenge_rule_groups` policy — there
+ * is no client API to request a QR challenge.
+ *
+ * The SDK reveals it by toggling these classes on the widget:
+ *   recaptchaJavascriptChallengeQrCodeVisible
+ *   recaptchaJavascriptChallengeQrCodeHidden
+ *
+ * so this panel renders the Enterprise widget and detects the QR UI as it
+ * appears, instead of falsely claiming it can force one.
+ */
+export function RecaptchaEnterprisePanel({ onDone }: { onDone: (ok: boolean) => void }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<number | null>(null);
+  const settledRef = useRef(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [status, setStatus] = useState<WidgetStatus>("loading");
+  const [message, setMessage] = useState("Loading reCAPTCHA Enterprise…");
+  const [qrVisible, setQrVisible] = useState(false);
+
+  useEffect(() => {
+    if (!RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY) return;
+    let cancelled = false;
+    let unwatch: (() => void) | null = null;
+    const settle = (ok: boolean) => {
+      if (cancelled || settledRef.current) return;
+      settledRef.current = true;
+      onDone(ok);
+    };
+    const later = (fn: () => void, ms: number) => {
+      timersRef.current.push(setTimeout(fn, ms));
+    };
+
+    (async () => {
+      try {
+        const g = await waitForRecaptchaEnterprise();
+        if (cancelled || !containerRef.current || !g) {
+          if (!cancelled) {
+            setStatus("error");
+            setMessage("Could not load reCAPTCHA Enterprise. Check your connection and retry.");
+          }
+          return;
+        }
+
+        widgetIdRef.current = g.render(containerRef.current, {
+          sitekey: RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY,
+          size: "normal",
+          // Policy Engine keys decide the challenge type server-side.
+          callback: () => {
+            setStatus("verified");
+            setMessage("Success! Verifying…");
+            later(() => settle(true), 600);
+          },
+          "error-callback": () => {
+            if (settledRef.current) return;
+            setStatus("error");
+            setMessage("reCAPTCHA Enterprise error — please retry.");
+            later(() => {
+              if (cancelled) return;
+              if (widgetIdRef.current !== null && window.grecaptcha?.enterprise) {
+                try {
+                  window.grecaptcha.enterprise.reset(widgetIdRef.current);
+                } catch {
+                  /* ignore */
+                }
+              }
+              setStatus("ready");
+              setMessage(qrHint());
+            }, 1200);
+          },
+          "expired-callback": () => {
+            if (settledRef.current) return;
+            setStatus("ready");
+            setMessage("Challenge expired — please verify again.");
+          },
+        });
+
+        // Detect the QR UI the SDK reveals when the server picked a QR challenge.
+        unwatch = watchForQrChallenge(containerRef.current, (visible) => {
+          if (cancelled) return;
+          setQrVisible(visible);
+          if (visible) setMessage("QR code challenge — scan it with your mobile device to continue.");
+        });
+
+        setStatus("ready");
+        setMessage(qrHint());
+      } catch {
+        if (!cancelled) {
+          setStatus("error");
+          setMessage("Could not load reCAPTCHA Enterprise. Check your connection and retry.");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+      unwatch?.();
+      widgetIdRef.current = null;
+      clearRecaptchaEnterprise(containerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY) {
+    return (
+      <WidgetNotConfigured provider="reCAPTCHA Enterprise" envVar="NEXT_PUBLIC_RECAPTCHA_UNIVERSAL_KEY" />
+    );
+  }
+
+  return (
+    <div className="g-recaptcha-wrap">
+      <div className="g-recaptcha-head">
+        <RecaptchaBadge />
+        <span className="g-recaptcha-head-label">reCAPTCHA</span>
+        <span className="g-recaptcha-ent-badge">ENTERPRISE</span>
+      </div>
+
+      <div className="g-recaptcha-mount">
+        <div ref={containerRef} className="g-recaptcha-slot" />
+      </div>
+
+      {qrVisible && (
+        <p className="g-recaptcha-qr" role="status">
+          QR challenge detected — scan the code with your phone.
+        </p>
+      )}
+
+      <p
+        className={`g-recaptcha-status${
+          status === "error" ? " g-recaptcha-status-error" : status === "verified" ? " g-recaptcha-status-ok" : ""
+        }`}
+      >
+        {message}
+      </p>
+
+      {!RECAPTCHA_ENTERPRISE_CONFIGURED && RECAPTCHA_ENTERPRISE_USING_FALLBACK && (
+        <p className="g-recaptcha-note">
+          Rendering with the classic v2 sitekey. QR challenges need a <strong>Universal key</strong> on Google&apos;s
+          QR allowlist, and Policy Engine requires a <strong>billing account</strong> on the Cloud project — set{" "}
+          <code>NEXT_PUBLIC_RECAPTCHA_UNIVERSAL_KEY</code>.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Context-aware hint: QR cannot even be requested without a Universal key. */
+function qrHint(): string {
+  if (!RECAPTCHA_ENTERPRISE_CONFIGURED) {
+    return "Please verify you are human. QR challenges need a Universal key on a billed project.";
+  }
+  if (!RECAPTCHA_UNIVERSAL_KEY) {
+    return "Please verify you are human.";
+  }
+  return "Please verify you are human. Your key's policy decides visual, audio or QR.";
 }

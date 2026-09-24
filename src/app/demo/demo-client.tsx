@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   CircleSlash,
   Menu,
+  Puzzle,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
@@ -23,7 +24,9 @@ import {
   ArkosePanel,
   AwsWafPanel,
   GeetestPanel,
+  GeetestV3Panel,
   HcaptchaPanel,
+  RecaptchaEnterprisePanel,
   RecaptchaPanel,
   TextCaptchaPanel,
   TurnstilePanel,
@@ -140,6 +143,13 @@ export function DemoClient() {
       </nav>
 
       <div className="mt-6 border-t border-line pt-4">
+        <Link
+          href="/geetest"
+          className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-2 transition hover:bg-soft hover:text-ink"
+        >
+          <Puzzle className="size-[18px] text-ink-3" />
+          GeeTest playground
+        </Link>
         <Link
           href="/work"
           className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-2 transition hover:bg-soft hover:text-ink"
@@ -297,6 +307,13 @@ function DemoPanel({
   if (id === "recaptcha") {
     return <RecaptchaPanel onDone={(ok) => onResult(ok, ok ? "reCAPTCHA verified." : "reCAPTCHA failed.")} />;
   }
+  if (id === "recaptcha-qr") {
+    return (
+      <RecaptchaEnterprisePanel
+        onDone={(ok) => onResult(ok, ok ? "reCAPTCHA Enterprise verified." : "reCAPTCHA Enterprise failed.")}
+      />
+    );
+  }
   if (id === "hcaptcha") {
     return <HcaptchaPanel onDone={(ok) => onResult(ok, ok ? "hCaptcha verified." : "hCaptcha failed.")} />;
   }
@@ -310,6 +327,9 @@ function DemoPanel({
   }
   if (id === "geetest") {
     return <GeetestPanel onDone={(ok) => onResult(ok, ok ? "GeeTest validated." : "GeeTest failed.")} />;
+  }
+  if (id === "geetest-v3") {
+    return <GeetestV3Panel onDone={(ok) => onResult(ok, ok ? "GeeTest v3 validated." : "GeeTest v3 failed.")} />;
   }
   if (id === "funcaptcha") {
     return (

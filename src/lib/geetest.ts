@@ -69,6 +69,14 @@ export interface GeetestInitOptions {
   riskType?: string;
   protocol?: string;
   timeout?: number;
+  /** Randomise the challenge key (vendor option for consecutive challenges). */
+  randomKey?: boolean;
+  /** Requery server config on each init — needed for fresh bind-mode sessions. */
+  refresh?: boolean;
+  /** Scale factor for the widget. */
+  rem?: number;
+  nativeButton?: { width: string; height: string };
+  hideBar?: Array<"close" | "refresh">;
 }
 
 export type GeetestInit = (
@@ -79,7 +87,6 @@ export type GeetestInit = (
 declare global {
   interface Window {
     initGeetest4?: GeetestInit;
-    initGeetest?: GeetestInit;
   }
 }
 

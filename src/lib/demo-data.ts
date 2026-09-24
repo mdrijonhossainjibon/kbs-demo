@@ -1,10 +1,12 @@
 import type { LucideIcon } from "lucide-react";
-import { Cpu, FileText, Image, MousePointerClick, Puzzle, ShieldCheck, Waves } from "lucide-react";
+import { Cpu, FileText, Image, MousePointerClick, Move, Puzzle, QrCode, ShieldCheck, Waves } from "lucide-react";
 import { ARKOSE_CONFIGURED, ARKOSE_KEY_CONFIGURED } from "@/lib/arkose";
 import { AWS_WAF_CAPTCHA_CONFIGURED } from "@/lib/awswaf";
 import { GEETEST_CAPTCHA_ID, GEETEST_EFFECTIVE_CAPTCHA_ID } from "@/lib/geetest";
+import { GEETEST_V3_GT } from "@/lib/geetest-v3";
 import { HCAPTCHA_CONFIGURED, HCAPTCHA_USING_DEMO_KEY } from "@/lib/hcaptcha";
 import { RECAPTCHA_CONFIGURED } from "@/lib/recaptcha";
+import { RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY, RECAPTCHA_ENTERPRISE_CONFIGURED } from "@/lib/recaptcha-enterprise";
 import { TURNSTILE_CONFIGURED } from "@/lib/turnstile";
 
 /**
@@ -21,12 +23,14 @@ import { TURNSTILE_CONFIGURED } from "@/lib/turnstile";
 
 export type DemoId =
   | "recaptcha"
+  | "recaptcha-qr"
   | "hcaptcha"
   | "turnstile"
   | "aws"
   | "kbs"
   | "funcaptcha"
   | "geetest"
+  | "geetest-v3"
   | "text";
 
 export interface DemoEntry {
@@ -51,6 +55,15 @@ export const DEMO_ENTRIES: DemoEntry[] = [
     icon: ShieldCheck,
     configuredEnvVars: ["NEXT_PUBLIC_RECAPTCHA_SITEKEY"],
     configured: RECAPTCHA_CONFIGURED,
+  },
+  {
+    id: "recaptcha-qr",
+    label: "reCAPTCHA QR",
+    blurb: "Fraud Defense QR-code challenge. Requires a Universal key on Google's QR allowlist.",
+    icon: QrCode,
+    configuredEnvVars: ["NEXT_PUBLIC_RECAPTCHA_UNIVERSAL_KEY"],
+    configured: RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY.length > 0,
+    demoKey: !RECAPTCHA_ENTERPRISE_CONFIGURED && RECAPTCHA_ENTERPRISE_EFFECTIVE_KEY.length > 0,
   },
   {
     id: "hcaptcha",
@@ -79,12 +92,21 @@ export const DEMO_ENTRIES: DemoEntry[] = [
   },
   {
     id: "geetest",
-    label: "GeeTest slider",
+    label: "GeeTest v4 slider",
     blurb: "GeeTest v4 slide puzzle, rendered by static.geetest.com.",
     icon: Puzzle,
     configuredEnvVars: ["NEXT_PUBLIC_GEETEST_CAPTCHA_ID"],
     configured: GEETEST_EFFECTIVE_CAPTCHA_ID.length > 0,
     demoKey: GEETEST_CAPTCHA_ID.length === 0,
+  },
+  {
+    id: "geetest-v3",
+    label: "GeeTest v3 slider",
+    blurb: "Legacy GeeTest v3 slide puzzle, registered server-side by gt.js.",
+    icon: Move,
+    configuredEnvVars: ["NEXT_PUBLIC_GEETEST_V3_GT"],
+    configured: true,
+    demoKey: GEETEST_V3_GT.length === 0,
   },
   {
     id: "funcaptcha",

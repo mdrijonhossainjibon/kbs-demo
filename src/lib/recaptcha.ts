@@ -17,19 +17,9 @@ export const RECAPTCHA_SITEKEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITEKEY ?? ""
 /** True when a real reCAPTCHA sitekey is configured. */
 export const RECAPTCHA_CONFIGURED = RECAPTCHA_SITEKEY.length > 0;
 
-export interface GrecaptchaInstance {
-  render: (container: HTMLElement | string, options: Record<string, unknown>) => number;
-  reset: (widgetId?: number) => void;
-  getResponse: (widgetId?: number) => string;
-  ready: (cb: () => void) => void;
-}
+import type { GrecaptchaInstance } from "@/lib/grecaptcha-types";
 
-declare global {
-  interface Window {
-    grecaptcha?: GrecaptchaInstance;
-    __onRecaptchaLoad?: () => void;
-  }
-}
+export type { GrecaptchaInstance, GrecaptchaRenderOptions } from "@/lib/grecaptcha-types";
 
 let loader: Promise<void> | null = null;
 

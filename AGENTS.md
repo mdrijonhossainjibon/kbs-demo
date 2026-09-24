@@ -24,12 +24,15 @@
 ## Captcha widget conventions
 
 - Each provider has a loader in `src/lib/<provider>.ts` (turnstile, hcaptcha,
-  recaptcha, awswaf, geetest, arkose) exposing `*_CONFIGURED`, a script loader
-  and a `waitFor*`.
+  recaptcha, awswaf, geetest, arkose, recaptcha-enterprise) exposing
+  `*_CONFIGURED`, a script loader and a `waitFor*`.
 - Real widget panels live in `src/components/captcha/panels.tsx`
-  (`RecaptchaPanel`, `HcaptchaPanel`, `TurnstilePanel`, `AwsWafPanel`,
-  `GeetestPanel`, `ArkosePanel`, `TextCaptchaPanel`) and are shared by `/work`
-  and `/demo`. Never duplicate a panel — add it there.
+  (`RecaptchaPanel`, `RecaptchaEnterprisePanel`, `HcaptchaPanel`,
+  `TurnstilePanel`, `AwsWafPanel`, `GeetestPanel`, `ArkosePanel`,
+  `TextCaptchaPanel`) and are shared by `/work` and `/demo`. Never duplicate a
+  panel — add it there.
+- Both reCAPTCHA flavours share ONE `window.grecaptcha` typing in
+  `src/lib/grecaptcha-types.ts`; never re-declare it in a loader.
 - Panels on `/work` are keyed by `taskSeq` so consecutive same-kind challenges
   remount cleanly.
 - The text CAPTCHA is local and server-verified: `/api/text-captcha` issues a
@@ -55,6 +58,16 @@
 - hCaptcha falls back to the OFFICIAL integration-test sitekey
   (`10000000-ffff-ffff-ffff-000000000001`) when no key is set. It never
   challenges and provides no protection — demo only, never production.
+- reCAPTCHA QR challenges are a Fraud Defense (Preview) feature: a **Universal
+  key** on Google's QR allowlist plus a server-side `challenge_rule_groups`
+  policy. No client API can force a QR challenge — the SDK only toggles
+  `recaptchaJavascriptChallengeQrCodeVisible`/`...Hidden` when the backend chose
+  it, so `RecaptchaEnterprisePanel` detects rather than forces it.
+- Policy Engine (and therefore Universal keys / policy-based challenges) is
+  **Premium-tier only**: a project without billing is auto-assigned to
+  Essentials, where the console shows "Your site protection is limited…" and QR
+  challenges can never trigger. The first 10,000 assessments/month stay free
+  once billing is enabled.
 
 ## Demo-mode fallbacks
 
@@ -65,6 +78,8 @@ Providers without a real configured key still render, labelled as a demo:
 | hCaptcha | official integration-test sitekey | "DEMO" badge in panel |
 | GeeTest | official public demo captcha id | "Demo key" in `/demo` menu |
 | Arkose | SDK keyless mode, key pasteable at runtime | "KEYLESS" badge in panel |
+| reCAPTCHA QR | classic v2 sitekey renders the widget | "Demo key" + a note that QR needs a Universal key |
 
-`HCAPTCHA_USING_DEMO_KEY`, `GEETEST_CAPTCHA_ID.length === 0` and
-`!ARKOSE_KEY_CONFIGURED` in `src/lib/demo-data.ts` drive the menu badges.
+`HCAPTCHA_USING_DEMO_KEY`, `GEETEST_CAPTCHA_ID.length === 0`,
+`!ARKOSE_KEY_CONFIGURED` and `!RECAPTCHA_ENTERPRISE_CONFIGURED` in
+`src/lib/demo-data.ts` drive the menu badges.
